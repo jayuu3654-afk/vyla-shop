@@ -87,8 +87,11 @@ data class Address(
 enum class OrderStatus(val label: String) {
     PLACED("Placed"),
     CONFIRMED("Confirmed"),
+    PACKED("Packed"),
     SHIPPED("Shipped"),
+    OUT_FOR_DELIVERY("Out for Delivery"),
     DELIVERED("Delivered"),
+    RETURN_REQUESTED("Return Requested"),
 }
 
 data class OrderRecord(
@@ -99,6 +102,7 @@ data class OrderRecord(
     val status: OrderStatus,
     val paymentMethod: String,
     val addressLabel: String,
+    val returnReason: String? = null,
 )
 
 data class HeroDrop(

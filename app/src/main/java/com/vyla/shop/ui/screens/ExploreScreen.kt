@@ -65,6 +65,9 @@ fun ExploreScreen(
     currency: String,
     hapticsEnabled: Boolean,
     onQueryChange: (String) -> Unit,
+    onCommitSearch: (String) -> Unit,
+    onRemoveRecentSearch: (String) -> Unit,
+    onClearRecentSearches: () -> Unit,
     onSelectCategory: (ProductCategory) -> Unit,
     onSelectSort: (SortOption) -> Unit,
     onApplyFilters: (minRating: Float, maxPrice: Int, category: ProductCategory) -> Unit,
@@ -146,6 +149,44 @@ fun ExploreScreen(
                             "Filter",
                             tint = if (activeFilterCount > 0) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                         )
+                    }
+                }
+            }
+        }
+
+        // Recent Searches (when search input is empty)
+        if (ui.searchQuery.isEmpty() && ui.recentSearches.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Recent Searches", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                    Text("Clear", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable(onClick = onClearRecentSearches))
+                }
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(ui.recentSearches) { term ->
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                                .clickable { onCommitSearch(term) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(term, style = MaterialTheme.typography.labelMedium)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                Icons.Outlined.Close,
+                                "Remove",
+                                modifier = Modifier.size(14.dp).clickable { onRemoveRecentSearch(term) },
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

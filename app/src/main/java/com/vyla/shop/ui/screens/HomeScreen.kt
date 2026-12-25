@@ -101,6 +101,9 @@ fun HomeScreen(
 
     val pagerState = rememberPagerState(pageCount = { CatalogData.heroDrops.size })
     val flashProducts = remember(ui.products) { ui.products.filter { it.isFlashDrop } }
+    val recentlyViewed = remember(ui.recentlyViewedIds, ui.products) {
+        ui.recentlyViewedIds.mapNotNull { id -> ui.products.firstOrNull { it.id == id } }
+    }
     val rows = remember(ui.homeProducts) { ui.homeProducts.chunked(2) }
 
     LazyColumn(
@@ -440,6 +443,48 @@ fun HomeScreen(
                 }
             }
             Spacer(modifier = Modifier.height(22.dp))
+        }
+
+        // Recently Viewed Rail (shown once user views any product)
+        if (recentlyViewed.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Recently Viewed",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(recentlyViewed, key = { "rv_${it.id}" }) { p ->
+                        Column(
+                            modifier = Modifier
+                                .width(126.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+                                .clickable { onOpenProduct(p.id) }
+                                .padding(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(78.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Brush.linearGradient(listOf(p.gradientStart, p.gradientEnd))),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(p.icon, null, tint = Color.White, modifier = Modifier.size(30.dp))
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Text(formatPrice(p.priceInr, currency), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(18.dp))
+            }
         }
 
         // Grid Heading

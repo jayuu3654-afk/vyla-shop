@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreditCard
@@ -33,16 +34,21 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -64,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import com.vyla.shop.data.CartItem
 import com.vyla.shop.data.CatalogData
 import com.vyla.shop.data.OrderRecord
+import com.vyla.shop.data.OrderStatus
 import com.vyla.shop.data.Product
 import com.vyla.shop.data.formatPrice
 import com.vyla.shop.state.ShopUiState
@@ -92,10 +99,7 @@ fun WishlistScreen(
     ) {
         item {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -104,9 +108,7 @@ fun WishlistScreen(
                     Text("${saved.size} saved items", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (saved.isNotEmpty()) {
-                    TextButton(onClick = onMoveAllToCart) {
-                        Text("Move all to Bag", fontWeight = FontWeight.Bold)
-                    }
+                    TextButton(onClick = onMoveAllToCart) { Text("Move all to Bag", fontWeight = FontWeight.Bold) }
                 }
             }
         }
@@ -150,11 +152,17 @@ fun WishlistScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CartScreen(
     ui: ShopUiState,
     currency: String,
     onUpdateQty: (CartItem, Int) -> Unit,
+    onSaveForLater: (CartItem) -> Unit,
+    onMoveSavedToCart: (CartItem) -> Unit,
+    onRemoveSaved: (CartItem) -> Unit,
+    onChangeSize: (CartItem, String) -> Unit,
+    onQuickAddProduct: (Product) -> Unit,
     onClearCart: () -> Unit,
     onApplyCoupon: (String) -> Unit,
     onRemoveCoupon: () -> Unit,
@@ -162,6 +170,9 @@ fun CartScreen(
     onExplore: () -> Unit,
 ) {
     var couponDraft by remember { mutableStateOf("") }
+    var editingSizeItem by remember { mutableStateOf<CartItem?>(null) }
+    val cartIds = remember(ui.cart) { ui.cart.map { it.product.id }.toSet() }
+    val crossSell = remember(ui.products, cartIds) { ui.products.filter { it.id !in cartIds }.take(4) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -169,10 +180,7 @@ fun CartScreen(
     ) {
         item {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -189,7 +197,7 @@ fun CartScreen(
         if (ui.cart.isEmpty()) {
             item {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 96.dp, horizontal = 32.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 64.dp, horizontal = 32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(Icons.Outlined.ShoppingBag, null, modifier = Modifier.size(60.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -229,58 +237,82 @@ fun CartScreen(
                 Spacer(modifier = Modifier.height(10.dp))
             }
 
-            // Line items
+            // Line items with inline Size chip + Save for Later
             items(ui.cart, key = { "${it.product.id}_${it.selectedColor}_${it.selectedSize}" }) { item ->
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
                         .clip(RoundedCornerShape(22.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f))
                         .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Brush.linearGradient(listOf(item.product.gradientStart, item.product.gradientEnd))),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(item.product.icon, null, tint = Color.White, modifier = Modifier.size(34.dp))
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(item.product.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            "${item.selectedColor} · ${item.selectedSize}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(72.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Brush.linearGradient(listOf(item.product.gradientStart, item.product.gradientEnd))),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                formatPrice(item.lineTotalInr, currency),
-                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                                fontWeight = FontWeight.ExtraBold,
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)),
-                            ) {
-                                IconButton(onClick = { onUpdateQty(item, -1) }, modifier = Modifier.size(34.dp)) {
-                                    Icon(if (item.quantity == 1) Icons.Outlined.DeleteOutline else Icons.Outlined.Remove, null, modifier = Modifier.size(16.dp))
-                                }
-                                Text(item.quantity.toString(), fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
-                                IconButton(onClick = { onUpdateQty(item, 1) }, modifier = Modifier.size(34.dp)) {
-                                    Icon(Icons.Outlined.Add, null, modifier = Modifier.size(16.dp))
+                            Icon(item.product.icon, null, tint = Color.White, modifier = Modifier.size(34.dp))
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(item.product.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(item.selectedColor, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("·", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                        .clickable { editingSizeItem = item }
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Text("${item.selectedSize} ▾", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                 }
                             }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    formatPrice(item.lineTotalInr, currency),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)),
+                                ) {
+                                    IconButton(onClick = { onUpdateQty(item, -1) }, modifier = Modifier.size(34.dp)) {
+                                        Icon(if (item.quantity == 1) Icons.Outlined.DeleteOutline else Icons.Outlined.Remove, null, modifier = Modifier.size(16.dp))
+                                    }
+                                    Text(item.quantity.toString(), fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
+                                    IconButton(onClick = { onUpdateQty(item, 1) }, modifier = Modifier.size(34.dp)) {
+                                        Icon(Icons.Outlined.Add, null, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { onSaveForLater(item) }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Outlined.BookmarkBorder, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Save for Later", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -315,10 +347,7 @@ fun CartScreen(
                             Row(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(
-                                        if (applied) Color(0xFF10B981).copy(alpha = 0.18f)
-                                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                    )
+                                    .background(if (applied) Color(0xFF10B981).copy(alpha = 0.18f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
                                     .clickable { if (applied) onRemoveCoupon() else onApplyCoupon(code) }
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -332,11 +361,7 @@ fun CartScreen(
                         }
                     }
                     if (ui.couponMessage != null) {
-                        Text(
-                            ui.couponMessage,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (ui.couponIsError) MaterialTheme.colorScheme.error else Color(0xFF10B981),
-                        )
+                        Text(ui.couponMessage, style = MaterialTheme.typography.labelSmall, color = if (ui.couponIsError) MaterialTheme.colorScheme.error else Color(0xFF10B981))
                     }
                 }
             }
@@ -360,11 +385,7 @@ fun CartScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Total", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                        Text(
-                            formatPrice(ui.totalInr, currency),
-                            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.ExtraBold,
-                        )
+                        Text(formatPrice(ui.totalInr, currency), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.ExtraBold)
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Button(
@@ -376,6 +397,122 @@ fun CartScreen(
                         Text("Proceed to Checkout", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     }
                 }
+            }
+        }
+
+        // Saved for Later section
+        if (ui.savedForLater.isNotEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(20.dp))
+                Text(
+                    "Saved for Later (${ui.savedForLater.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+            items(ui.savedForLater, key = { "saved_${it.product.id}_${it.selectedSize}" }) { item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 5.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Brush.linearGradient(listOf(item.product.gradientStart, item.product.gradientEnd))),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(item.product.icon, null, tint = Color.White, modifier = Modifier.size(26.dp))
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(item.product.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${item.selectedSize} · ${formatPrice(item.product.priceInr, currency)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = { onMoveSavedToCart(item) }) { Text("Move", fontWeight = FontWeight.Bold) }
+                    IconButton(onClick = { onRemoveSaved(item) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Outlined.Close, "Remove", modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+
+        // Cross-Sell Rail
+        if (crossSell.isNotEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(20.dp))
+                Text(
+                    "Frequently Bought Together",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(crossSell, key = { "cs_${it.id}" }) { p ->
+                        Row(
+                            modifier = Modifier
+                                .width(206.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Brush.linearGradient(listOf(p.gradientStart, p.gradientEnd))),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(p.icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                Text(formatPrice(p.priceInr, currency), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold)
+                            }
+                            IconButton(onClick = { onQuickAddProduct(p) }, modifier = Modifier.size(30.dp)) {
+                                Icon(Icons.Outlined.Add, "Add", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    editingSizeItem?.let { item ->
+        ModalBottomSheet(onDismissRequest = { editingSizeItem = null }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Change Size · ${item.product.name}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(item.product.sizes) { sz ->
+                        val oos = sz in item.product.outOfStockSizes
+                        FilterChip(
+                            selected = sz == item.selectedSize,
+                            enabled = !oos,
+                            onClick = {
+                                onChangeSize(item, sz)
+                                editingSizeItem = null
+                            },
+                            label = { Text(if (oos) "$sz (Out)" else sz) },
+                            shape = CircleShape,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
             }
         }
     }
@@ -404,10 +541,7 @@ fun CheckoutScreen(
     val confirmed = ui.lastPlacedOrder
     if (confirmed != null) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .padding(32.dp),
+            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -417,24 +551,14 @@ fun CheckoutScreen(
             Spacer(modifier = Modifier.height(6.dp))
             Text("Order ID: ${confirmed.id}", style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.primary)
             Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                "Phase 1 local checkout saved in Profile → Orders. Live Razorpay/Stripe gateway plugs in during Week 3.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text("Saved under Profile → Orders with live timeline tracking & self-serve return/reorder. Real Razorpay/Stripe gateway arrives in Week 3.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.height(24.dp))
-            Button(onClick = onContinueShopping, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(50.dp)) {
-                Text("Continue Shopping", fontWeight = FontWeight.Bold)
-            }
+            Button(onClick = onContinueShopping, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Continue Shopping", fontWeight = FontWeight.Bold) }
         }
         return
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-    ) {
+    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Row(
             modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -443,11 +567,7 @@ fun CheckoutScreen(
             Text("Checkout", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
         }
 
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+        LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
                 EchoSettingsGroup("Delivery Address") {
                     ui.addresses.forEachIndexed { i, addr ->
@@ -466,7 +586,7 @@ fun CheckoutScreen(
                 }
             }
             item {
-                EchoSettingsGroup("Payment Method (Phase 1 Local)") {
+                EchoSettingsGroup("Payment Method (Local Flow)") {
                     paymentOptions.forEachIndexed { i, opt ->
                         if (i > 0) EchoSettingsDivider()
                         Row(
@@ -493,17 +613,14 @@ fun CheckoutScreen(
         }
 
         Box(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
-            Button(
-                onClick = { onPlaceOrder(selectedPayment) },
-                shape = CircleShape,
-                modifier = Modifier.fillMaxWidth().height(54.dp),
-            ) {
+            Button(onClick = { onPlaceOrder(selectedPayment) }, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(54.dp)) {
                 Text("Place Order · ${formatPrice(ui.totalInr, currency)}", fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     ui: ShopUiState,
@@ -511,8 +628,14 @@ fun ProfileScreen(
     onOpenSettings: () -> Unit,
     onOpenGlassSettings: () -> Unit,
     onOpenAppearanceSettings: () -> Unit,
-    onShowMessage: (String) -> Unit,
+    onAddAddress: (label: String, name: String, line1: String, cityPincode: String, phone: String) -> Unit,
+    onDeleteAddress: (String) -> Unit,
+    onReorder: (OrderRecord) -> Unit,
+    onRequestReturn: (orderId: String, reason: String) -> Unit,
 ) {
+    var selectedOrder by remember { mutableStateOf<OrderRecord?>(null) }
+    var showAddressBook by remember { mutableStateOf(false) }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 112.dp),
@@ -525,13 +648,10 @@ fun ProfileScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("Profile", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Outlined.Settings, "Settings")
-                }
+                IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, "Settings") }
             }
         }
 
-        // Account Hero Card
         item {
             Row(
                 modifier = Modifier
@@ -560,7 +680,6 @@ fun ProfileScreen(
             }
         }
 
-        // Stats Row
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile(ui.orders.size.toString(), "Orders", Modifier.weight(1f))
@@ -569,26 +688,153 @@ fun ProfileScreen(
             }
         }
 
-        // Recent Orders
         item {
-            EchoSettingsGroup("Recent Orders") {
+            EchoSettingsGroup("Recent Orders (Tap to Track / Return)") {
                 ui.orders.forEachIndexed { i, order ->
                     if (i > 0) EchoSettingsDivider()
-                    OrderRow(order, currency)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { selectedOrder = order }.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        EchoSettingsIconBadge(Icons.Outlined.Inventory2)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("${order.id} · ${order.status.label}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                            Text("${order.items.sumOf { it.quantity }} item(s) · ${order.dateLabel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(formatPrice(order.totalInr, currency), style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
 
-        // Quick Actions (Echo Settings Style)
         item {
             EchoSettingsGroup("Account & Preferences") {
+                ProfileRow(Icons.Outlined.LocationOn, "Saved Addresses", "${ui.addresses.size} addresses (Add / Remove)", { showAddressBook = true })
+                EchoSettingsDivider()
                 ProfileRow(Icons.Outlined.Settings, "All Settings", "Theme, Liquid Glass, alerts & privacy", onOpenSettings)
                 EchoSettingsDivider()
                 ProfileRow(Icons.Outlined.CreditCard, "Liquid Glass Studio", "Live preview blur, lens & opacity", onOpenGlassSettings)
                 EchoSettingsDivider()
-                ProfileRow(Icons.Outlined.LocationOn, "Saved Addresses", "${ui.addresses.size} addresses ready", { onShowMessage("Address CRUD arrives in Week 2") })
-                EchoSettingsDivider()
                 ProfileRow(Icons.Outlined.SupportAgent, "Appearance & Themes", "Dynamic, Nothing OS, Cyberpunk", onOpenAppearanceSettings)
+            }
+        }
+    }
+
+    // Order Timeline, Reorder & Self-Serve Return Sheet
+    selectedOrder?.let { order ->
+        var showReturnReasons by remember { mutableStateOf(false) }
+        val steps = listOf(OrderStatus.PLACED, OrderStatus.CONFIRMED, OrderStatus.PACKED, OrderStatus.SHIPPED, OrderStatus.OUT_FOR_DELIVERY, OrderStatus.DELIVERED)
+        val currentIdx = if (order.status == OrderStatus.RETURN_REQUESTED) steps.lastIndex else steps.indexOf(order.status).coerceAtLeast(0)
+
+        ModalBottomSheet(onDismissRequest = { selectedOrder = null }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Order ${order.id}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                Text("Status: ${order.status.label} · ${order.paymentMethod}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                HorizontalDivider()
+                steps.forEachIndexed { idx, step ->
+                    val done = idx <= currentIdx
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(
+                            Icons.Outlined.CheckCircle,
+                            null,
+                            tint = if (done) Color(0xFF10B981) else MaterialTheme.colorScheme.outlineVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(step.label, fontWeight = if (done) FontWeight.Bold else FontWeight.Normal, color = if (done) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (order.returnReason != null) {
+                    Text("Return reason: ${order.returnReason}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+                }
+                if (showReturnReasons) {
+                    Text("Select return reason:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    listOf("Wrong size / fit", "Changed my mind", "Damaged item").forEach { reason ->
+                        OutlinedButton(
+                            onClick = {
+                                onRequestReturn(order.id, reason)
+                                selectedOrder = null
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(reason) }
+                    }
+                } else {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (order.status != OrderStatus.RETURN_REQUESTED) {
+                            OutlinedButton(
+                                onClick = { showReturnReasons = true },
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Outlined.Replay, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Return")
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                onReorder(order)
+                                selectedOrder = null
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Reorder", fontWeight = FontWeight.Bold) }
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+            }
+        }
+    }
+
+    // Address Book CRUD Sheet
+    if (showAddressBook) {
+        var label by remember { mutableStateOf("") }
+        var line1 by remember { mutableStateOf("") }
+        var cityPin by remember { mutableStateOf("") }
+        ModalBottomSheet(onDismissRequest = { showAddressBook = false }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Saved Addresses", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                ui.addresses.forEach { addr ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("${addr.label} · ${addr.name}", fontWeight = FontWeight.Bold)
+                            Text("${addr.line1}, ${addr.cityPincode}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { onDeleteAddress(addr.id) }) {
+                            Icon(Icons.Outlined.DeleteOutline, "Delete", tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+                HorizontalDivider()
+                Text("Add New Address", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Label (Home / Office)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = line1, onValueChange = { line1 = it }, label = { Text("Street / Area") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = cityPin, onValueChange = { cityPin = it }, label = { Text("City · Pincode") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(
+                    onClick = {
+                        if (line1.isNotBlank()) {
+                            onAddAddress(label, "Jayu", line1, cityPin, "+91 98200 11223")
+                            label = ""; line1 = ""; cityPin = ""
+                        }
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) { Text("Save Address", fontWeight = FontWeight.Bold) }
+                Spacer(modifier = Modifier.height(20.dp))
             }
         }
     }
@@ -605,22 +851,6 @@ private fun StatTile(value: String, label: String, modifier: Modifier = Modifier
     ) {
         Text(value, style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.ExtraBold)
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun OrderRow(order: OrderRecord, currency: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        EchoSettingsIconBadge(Icons.Outlined.Inventory2)
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text("${order.id} · ${order.status.label}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-            Text("${order.items.sumOf { it.quantity }} item(s) · ${order.dateLabel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Text(formatPrice(order.totalInr, currency), style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold)
     }
 }
 

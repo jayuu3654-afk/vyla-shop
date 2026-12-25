@@ -22,24 +22,38 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.RateReview
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,7 +65,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vyla.shop.data.Product
@@ -60,13 +76,24 @@ import com.vyla.shop.ui.component.GlassComponent
 import com.vyla.shop.ui.component.LocalGlassEffectConfig
 import com.vyla.shop.ui.component.liquidGlass
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProductDetailScreen(
     product: Product,
+    similarProducts: List<Product>,
     currency: String,
     isWishlisted: Boolean,
+    hasPriceAlert: Boolean,
+    notifyMeKeys: Set<String>,
+    checkedPincode: String,
+    pincodeEta: String?,
     onBack: () -> Unit,
     onToggleWishlist: () -> Unit,
+    onTogglePriceAlert: () -> Unit,
+    onToggleNotifyMe: (size: String) -> Unit,
+    onCheckPincode: (String) -> Unit,
+    onSubmitReview: (author: String, rating: Int, title: String, body: String) -> Unit,
+    onOpenSimilar: (String) -> Unit,
     onShare: () -> Unit,
     onAddToCart: (color: String, size: String) -> Unit,
     onBuyNow: (color: String, size: String) -> Unit,
@@ -75,12 +102,15 @@ fun ProductDetailScreen(
     var selectedSize by remember(product.id) {
         mutableStateOf(product.sizes.firstOrNull { it !in product.outOfStockSizes } ?: product.sizes.first())
     }
+    var pinDraft by remember(checkedPincode) { mutableStateOf(checkedPincode) }
+    var showSizeGuide by remember { mutableStateOf(false) }
+    var showWriteReview by remember { mutableStateOf(false) }
     val glassConfig = LocalGlassEffectConfig.current
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 120.dp),
+            contentPadding = PaddingValues(bottom = 128.dp),
         ) {
             // Hero Art Area
             item {
@@ -103,9 +133,7 @@ fun ProductDetailScreen(
                         product.icon,
                         contentDescription = product.name,
                         tint = Color.White,
-                        modifier = Modifier
-                            .size(96.dp)
-                            .align(Alignment.Center),
+                        modifier = Modifier.size(96.dp).align(Alignment.Center),
                     )
                     if (product.badge != null) {
                         Box(
@@ -125,9 +153,7 @@ fun ProductDetailScreen(
             // Product Info
             item {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(
@@ -145,19 +171,11 @@ fun ProductDetailScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.Star, null, tint = Color(0xFFFBBF24), modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                "${product.rating} (${product.reviewCount})",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                            Text("${product.rating} (${product.reviewCount})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
-                    Text(
-                        text = product.name,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
+                    Text(product.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
 
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
@@ -168,10 +186,7 @@ fun ProductDetailScreen(
                         if (product.mrpInr > product.priceInr) {
                             Text(
                                 text = formatPrice(product.mrpInr, currency),
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    textDecoration = TextDecoration.LineThrough,
-                                    fontFeatureSettings = "tnum",
-                                ),
+                                style = MaterialTheme.typography.titleMedium.copy(textDecoration = TextDecoration.LineThrough, fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Box(
@@ -180,23 +195,48 @@ fun ProductDetailScreen(
                                     .background(Color(0xFF10B981).copy(alpha = 0.16f))
                                     .padding(horizontal = 8.dp, vertical = 3.dp),
                             ) {
-                                Text(
-                                    "Save ${product.discountPercent}%",
-                                    color = Color(0xFF10B981),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                )
+                                Text("Save ${product.discountPercent}%", color = Color(0xFF10B981), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
-                    Text(
-                        "SKU: ${product.sku} · Inclusive of all taxes",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+
+                    // Price Drop Alert Row
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+                            .clickable(onClick = onTogglePriceAlert)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                if (hasPriceAlert) Icons.Filled.NotificationsActive else Icons.Outlined.NotificationsNone,
+                                null,
+                                tint = if (hasPriceAlert) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                if (hasPriceAlert) "Price-drop alert active for this item" else "Notify me if price drops",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        Text(
+                            if (hasPriceAlert) "ON" else "ENABLE",
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+
+                    Text("SKU: ${product.sku} · Inclusive of all taxes", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                     // Color Picker
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text("Color: ${selectedColor.name}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         product.colors.forEach { variant ->
@@ -218,22 +258,39 @@ fun ProductDetailScreen(
                         }
                     }
 
-                    // Size Picker
+                    // Size Picker + Size Guide button
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("Size: $selectedSize", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Size: $selectedSize", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { showSizeGuide = true }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Outlined.Straighten, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Size Guide", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(product.sizes) { size ->
                             val oos = size in product.outOfStockSizes
                             val active = selectedSize == size
                             Box(
                                 modifier = Modifier
-                                    .alpha(if (oos) 0.35f else 1f)
+                                    .alpha(if (oos && !active) 0.5f else 1f)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(
                                         if (active) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
                                     )
-                                    .clickable(enabled = !oos) { selectedSize = size }
+                                    .clickable { selectedSize = size }
                                     .padding(horizontal = 18.dp, vertical = 12.dp),
                             ) {
                                 Text(
@@ -244,9 +301,52 @@ fun ProductDetailScreen(
                             }
                         }
                     }
+                    if (selectedSize in product.outOfStockSizes) {
+                        val notifyKey = "${product.id}:$selectedSize"
+                        val subscribed = notifyKey in notifyMeKeys
+                        OutlinedButton(
+                            onClick = { onToggleNotifyMe(selectedSize) },
+                            shape = CircleShape,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(if (subscribed) Icons.Filled.NotificationsActive else Icons.Outlined.NotificationsNone, null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(if (subscribed) "Restock Alert Enabled for $selectedSize" else "Notify Me When $selectedSize Is Back")
+                        }
+                    }
+
+                    // Pincode Delivery Checker
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.LocationOn, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Check Delivery & COD", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = pinDraft,
+                                onValueChange = { pinDraft = it.filter { c -> c.isDigit() }.take(6) },
+                                placeholder = { Text("Enter 6-digit pincode") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(onClick = { onCheckPincode(pinDraft) }, shape = CircleShape) { Text("Check") }
+                        }
+                        if (!pincodeEta.isNullOrBlank()) {
+                            Text(pincodeEta, style = MaterialTheme.typography.labelMedium, color = Color(0xFF10B981), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
 
                     // Trust Badges
-                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -260,15 +360,9 @@ fun ProductDetailScreen(
                         TrustPill(Icons.Outlined.VerifiedUser, "Authentic")
                     }
 
-                    // Description
-                    Spacer(modifier = Modifier.height(4.dp))
+                    // Description & Highlights
                     Text("About this item", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text(
-                        product.description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
+                    Text(product.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     product.highlights.forEach { bullet ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
@@ -277,28 +371,68 @@ fun ProductDetailScreen(
                         }
                     }
 
-                    // Reviews
-                    if (product.reviews.isNotEmpty()) {
+                    // Ratings Breakdown Histogram + Write Review
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Ratings & Reviews", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        TextButton(onClick = { showWriteReview = true }) {
+                            Icon(Icons.Outlined.RateReview, null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Write Review", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    RatingHistogram(product.rating, product.reviewCount)
+
+                    product.reviews.forEach { rev ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("${rev.author} · ★ ${rev.rating}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                Text(rev.date, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text(rev.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                            Text(rev.body, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    // Similar / Frequently Bought Together
+                    if (similarProducts.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("Verified Reviews", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        product.reviews.forEach { rev ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                        Text("You Might Also Like", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(similarProducts, key = { "sim_${it.id}" }) { sim ->
+                                Column(
+                                    modifier = Modifier
+                                        .width(142.dp)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+                                        .clickable { onOpenSimilar(sim.id) }
+                                        .padding(10.dp),
                                 ) {
-                                    Text("${rev.author} · ★ ${rev.rating}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                                    Text(rev.date, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(92.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Brush.linearGradient(listOf(sim.gradientStart, sim.gradientEnd))),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(sim.icon, null, tint = Color.White, modifier = Modifier.size(36.dp))
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(sim.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(formatPrice(sim.priceInr, currency), style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold)
                                 }
-                                Text(rev.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                                Text(rev.body, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -308,10 +442,7 @@ fun ProductDetailScreen(
 
         // Floating Top Actions
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             CircleGlassIcon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack)
@@ -327,6 +458,7 @@ fun ProductDetailScreen(
         }
 
         // Sticky Bottom Liquid Glass Action Bar
+        val isOos = selectedSize in product.outOfStockSizes
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -340,13 +472,15 @@ fun ProductDetailScreen(
         ) {
             OutlinedButton(
                 onClick = { onAddToCart(selectedColor.name, selectedSize) },
+                enabled = !isOos,
                 shape = CircleShape,
                 modifier = Modifier.weight(1f).height(48.dp),
             ) {
-                Text("Add to Bag", fontWeight = FontWeight.Bold)
+                Text(if (isOos) "Out of Stock" else "Add to Bag", fontWeight = FontWeight.Bold)
             }
             Button(
                 onClick = { onBuyNow(selectedColor.name, selectedSize) },
+                enabled = !isOos,
                 shape = CircleShape,
                 elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
                 modifier = Modifier.weight(1f).height(48.dp),
@@ -355,15 +489,110 @@ fun ProductDetailScreen(
             }
         }
     }
+
+    if (showSizeGuide) {
+        var useCm by remember { mutableStateOf(true) }
+        ModalBottomSheet(onDismissRequest = { showSizeGuide = false }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Size Guide", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = useCm, onClick = { useCm = true }, label = { Text("CM") }, shape = CircleShape)
+                        FilterChip(selected = !useCm, onClick = { useCm = false }, label = { Text("IN") }, shape = CircleShape)
+                    }
+                }
+                Text("Fits true to size based on 82% of verified buyers.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF10B981))
+                HorizontalDivider()
+                val rows = if (useCm) {
+                    listOf("S / UK 7" to "25.5 cm", "M / UK 8" to "26.5 cm", "L / UK 9" to "27.5 cm", "XL / UK 10" to "28.5 cm")
+                } else {
+                    listOf("S / UK 7" to "10.0 in", "M / UK 8" to "10.4 in", "L / UK 9" to "10.8 in", "XL / UK 10" to "11.2 in")
+                }
+                rows.forEach { (sz, meas) ->
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(sz, fontWeight = FontWeight.SemiBold)
+                        Text(meas, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+            }
+        }
+    }
+
+    if (showWriteReview) {
+        var author by remember { mutableStateOf("") }
+        var rating by remember { mutableIntStateOf(5) }
+        var title by remember { mutableStateOf("") }
+        var body by remember { mutableStateOf("") }
+        ModalBottomSheet(onDismissRequest = { showWriteReview = false }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Write a Review", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (1..5).forEach { star ->
+                        Icon(
+                            Icons.Filled.Star,
+                            null,
+                            tint = if (star <= rating) Color(0xFFFBBF24) else MaterialTheme.colorScheme.outlineVariant,
+                            modifier = Modifier.size(32.dp).clickable { rating = star },
+                        )
+                    }
+                }
+                OutlinedTextField(value = author, onValueChange = { author = it }, label = { Text("Your Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Headline") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = body, onValueChange = { body = it }, label = { Text("Share your experience") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                Button(
+                    onClick = {
+                        onSubmitReview(author, rating, title, body)
+                        showWriteReview = false
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                ) { Text("Submit Review", fontWeight = FontWeight.Bold) }
+                Spacer(modifier = Modifier.height(20.dp))
+            }
+        }
+    }
 }
 
 @Composable
-private fun CircleGlassIcon(
-    icon: ImageVector,
-    description: String,
-    onClick: () -> Unit,
-    tint: Color = Color.White,
-) {
+private fun RatingHistogram(avg: Float, total: Int) {
+    val weights = listOf(5 to 0.72f, 4 to 0.18f, 3 to 0.06f, 2 to 0.02f, 1 to 0.02f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("%.1f".format(avg), style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.ExtraBold)
+            Text("$total reviews", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            weights.forEach { (star, frac) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("$star★", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(20.dp))
+                    LinearProgressIndicator(
+                        progress = { frac },
+                        modifier = Modifier.weight(1f).height(6.dp).clip(CircleShape),
+                        color = Color(0xFFFBBF24),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CircleGlassIcon(icon: ImageVector, description: String, onClick: () -> Unit, tint: Color = Color.White) {
     Box(
         modifier = Modifier
             .size(44.dp)

@@ -147,6 +147,9 @@ private fun VylaRootApp(vm: ShopViewModel, appBackdrop: LayerBackdrop) {
                         currency = settings.currency,
                         hapticsEnabled = settings.hapticsEnabled,
                         onQueryChange = vm::setSearchQuery,
+                        onCommitSearch = vm::commitSearch,
+                        onRemoveRecentSearch = vm::removeRecentSearch,
+                        onClearRecentSearches = vm::clearRecentSearches,
                         onSelectCategory = vm::setExploreCategory,
                         onSelectSort = vm::setSortOption,
                         onApplyFilters = vm::applyFilters,
@@ -169,6 +172,11 @@ private fun VylaRootApp(vm: ShopViewModel, appBackdrop: LayerBackdrop) {
                         ui = ui,
                         currency = settings.currency,
                         onUpdateQty = vm::updateCartQty,
+                        onSaveForLater = vm::saveForLater,
+                        onMoveSavedToCart = vm::moveSavedToCart,
+                        onRemoveSaved = vm::removeSavedForLater,
+                        onChangeSize = vm::updateCartItemSize,
+                        onQuickAddProduct = { vm.addToCart(it) },
                         onClearCart = vm::clearCart,
                         onApplyCoupon = vm::applyCoupon,
                         onRemoveCoupon = vm::removeCoupon,
@@ -181,7 +189,10 @@ private fun VylaRootApp(vm: ShopViewModel, appBackdrop: LayerBackdrop) {
                         onOpenSettings = { vm.openOverlay(OverlayRoute.Settings) },
                         onOpenGlassSettings = { vm.openOverlay(OverlayRoute.GlassSettings) },
                         onOpenAppearanceSettings = { vm.openOverlay(OverlayRoute.AppearanceSettings) },
-                        onShowMessage = vm::showToast,
+                        onAddAddress = vm::addAddress,
+                        onDeleteAddress = vm::deleteAddress,
+                        onReorder = vm::reorder,
+                        onRequestReturn = vm::requestReturn,
                     )
                 }
             }
@@ -218,10 +229,22 @@ private fun VylaRootApp(vm: ShopViewModel, appBackdrop: LayerBackdrop) {
                     if (product != null) {
                         ProductDetailScreen(
                             product = product,
+                            similarProducts = ui.products.filter { it.id != product.id }.take(5),
                             currency = settings.currency,
                             isWishlisted = product.id in ui.wishlistIds,
+                            hasPriceAlert = product.id in ui.priceAlertIds,
+                            notifyMeKeys = ui.notifyMeKeys,
+                            checkedPincode = ui.checkedPincode,
+                            pincodeEta = ui.pincodeEta,
                             onBack = vm::popOverlay,
                             onToggleWishlist = { vm.toggleWishlist(product.id) },
+                            onTogglePriceAlert = { vm.togglePriceAlert(product.id) },
+                            onToggleNotifyMe = { sz -> vm.toggleNotifyMe(product.id, sz) },
+                            onCheckPincode = vm::checkPincode,
+                            onSubmitReview = { author, rating, title, body ->
+                                vm.addReview(product.id, author, rating, title, body)
+                            },
+                            onOpenSimilar = { vm.openOverlay(OverlayRoute.ProductDetail(it)) },
                             onShare = { vm.showToast("Share link copied for ${product.name}") },
                             onAddToCart = { c, s -> vm.addToCart(product, c, s) },
                             onBuyNow = { c, s ->

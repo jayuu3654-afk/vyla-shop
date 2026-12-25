@@ -12,6 +12,7 @@ import com.vyla.shop.data.OrderStatus
 import com.vyla.shop.data.PreferencesRepository
 import com.vyla.shop.data.Product
 import com.vyla.shop.data.ProductCategory
+import com.vyla.shop.data.ProductReview
 import com.vyla.shop.data.SortOption
 import com.vyla.shop.data.VylaSettingsState
 import com.vyla.shop.ui.theme.ThemeMode
@@ -73,6 +74,14 @@ data class ShopUiState(
     val lastPlacedOrder: OrderRecord? = null,
     val unreadNotifications: Int = 2,
     val toastMessage: String? = null,
+    // Phase 2 real shopping features
+    val recentlyViewedIds: List<String> = emptyList(),
+    val recentSearches: List<String> = listOf("AeroGlass", "ANC", "Hoodie"),
+    val savedForLater: List<CartItem> = emptyList(),
+    val priceAlertIds: Set<String> = emptySet(),
+    val notifyMeKeys: Set<String> = emptySet(),
+    val checkedPincode: String = "400050",
+    val pincodeEta: String? = "Express delivery by Tomorrow · COD available",
 ) {
     val freeShippingThresholdInr: Int get() = 4999
     val cartCount: Int get() = cart.sumOf { it.quantity }
@@ -136,7 +145,15 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openOverlay(route: OverlayRoute) {
-        _ui.update { it.copy(overlayStack = it.overlayStack + route) }
+        _ui.update { s ->
+            val nextRecent = if (route is OverlayRoute.ProductDetail) {
+                (listOf(route.productId) + s.recentlyViewedIds.filter { it != route.productId }).take(8)
+            } else s.recentlyViewedIds
+            s.copy(
+                overlayStack = s.overlayStack + route,
+                recentlyViewedIds = nextRecent,
+            )
+        }
     }
 
     fun popOverlay() {
@@ -332,6 +349,174 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
 
     fun consumeToast() {
         _ui.update { it.copy(toastMessage = null) }
+    }
+
+    // --- Phase 2: Search history, Save for later, Variant edit, Pincode, Reviews, Notify Me, Address CRUD, Returns ---
+    fun commitSearch(raw: String) {
+        val q = raw.trim()
+        if (q.length < 2) return
+        _ui.update { s ->
+            val next = (listOf(q) + s.recentSearches.filterNot { it.equals(q, ignoreCase = true) }).take(8)
+            s.copy(recentSearches = next, searchQuery = q)
+        }
+    }
+
+    fun removeRecentSearch(term: String) {
+        _ui.update { s -> s.copy(recentSearches = s.recentSearches.filterNot { it == term }) }
+    }
+
+    fun clearRecentSearches() {
+        _ui.update { it.copy(recentSearches = emptyList()) }
+    }
+
+    fun saveForLater(item: CartItem) {
+        _ui.update { s ->
+            val nextCart = s.cart.filterNot {
+                it.product.id == item.product.id && it.selectedColor == item.selectedColor && it.selectedSize == item.selectedSize
+            }
+            val nextSaved = (listOf(item) + s.savedForLater.filterNot {
+                it.product.id == item.product.id && it.selectedColor == item.selectedColor && it.selectedSize == item.selectedSize
+            })
+            s.copy(cart = nextCart, savedForLater = nextSaved, toastMessage = "Saved ${item.product.name} for later")
+        }
+    }
+
+    fun moveSavedToCart(item: CartItem) {
+        _ui.update { s ->
+            val nextSaved = s.savedForLater.filterNot {
+                it.product.id == item.product.id && it.selectedColor == item.selectedColor && it.selectedSize == item.selectedSize
+            }
+            s.copy(savedForLater = nextSaved)
+        }
+        addToCart(item.product, item.selectedColor, item.selectedSize)
+    }
+
+    fun removeSavedForLater(item: CartItem) {
+        _ui.update { s ->
+            s.copy(
+                savedForLater = s.savedForLater.filterNot {
+                    it.product.id == item.product.id && it.selectedColor == item.selectedColor && it.selectedSize == item.selectedSize
+                },
+            )
+        }
+    }
+
+    fun updateCartItemSize(item: CartItem, newSize: String) {
+        if (newSize == item.selectedSize) return
+        _ui.update { s ->
+            val next = s.cart.map { cur ->
+                if (cur.product.id == item.product.id && cur.selectedColor == item.selectedColor && cur.selectedSize == item.selectedSize) {
+                    cur.copy(selectedSize = newSize)
+                } else cur
+            }
+            s.copy(cart = next, toastMessage = "Updated size to $newSize")
+        }
+    }
+
+    fun togglePriceAlert(productId: String) {
+        _ui.update { s ->
+            val added = productId !in s.priceAlertIds
+            val next = if (added) s.priceAlertIds + productId else s.priceAlertIds - productId
+            s.copy(
+                priceAlertIds = next,
+                toastMessage = if (added) "Price-drop alert ON" else "Price-drop alert OFF",
+            )
+        }
+    }
+
+    fun toggleNotifyMe(productId: String, size: String) {
+        val key = "$productId:$size"
+        _ui.update { s ->
+            val added = key !in s.notifyMeKeys
+            val next = if (added) s.notifyMeKeys + key else s.notifyMeKeys - key
+            s.copy(
+                notifyMeKeys = next,
+                toastMessage = if (added) "We'll notify you when $size is back" else "Restock alert removed",
+            )
+        }
+    }
+
+    fun checkPincode(raw: String) {
+        val pin = raw.filter { it.isDigit() }.take(6)
+        _ui.update { s ->
+            if (pin.length != 6) {
+                s.copy(checkedPincode = pin, pincodeEta = "Enter a valid 6-digit pincode")
+            } else {
+                val fast = pin.startsWith("4") || pin.startsWith("5") || pin.startsWith("1")
+                val msg = if (fast) "Express delivery by Tomorrow · COD available"
+                else "Standard delivery in 3–5 days · COD available"
+                s.copy(checkedPincode = pin, pincodeEta = msg)
+            }
+        }
+    }
+
+    fun addReview(productId: String, author: String, rating: Int, title: String, body: String) {
+        val review = ProductReview(
+            author = author.ifBlank { "Verified Buyer" },
+            rating = rating.coerceIn(1, 5),
+            title = title.ifBlank { "Great product" },
+            body = body.trim(),
+            date = "Just now",
+            verified = true,
+        )
+        _ui.update { s ->
+            val updated = s.products.map { p ->
+                if (p.id == productId) {
+                    val newCount = p.reviewCount + 1
+                    val newAvg = (((p.rating * p.reviewCount) + review.rating) / newCount)
+                    p.copy(
+                        rating = ((newAvg * 10).toInt() / 10f),
+                        reviewCount = newCount,
+                        reviews = listOf(review) + p.reviews,
+                    )
+                } else p
+            }
+            s.copy(products = updated, toastMessage = "Thanks! Review submitted")
+        }
+    }
+
+    fun addAddress(label: String, name: String, line1: String, cityPincode: String, phone: String) {
+        val newAddr = Address(
+            id = "addr_${System.currentTimeMillis()}",
+            label = label.ifBlank { "Other" },
+            name = name.ifBlank { "Jayu" },
+            line1 = line1.trim(),
+            cityPincode = cityPincode.trim(),
+            phone = phone.ifBlank { "+91 98200 11223" },
+        )
+        _ui.update { s ->
+            s.copy(
+                addresses = listOf(newAddr) + s.addresses,
+                selectedAddressId = newAddr.id,
+                toastMessage = "Saved ${newAddr.label} address",
+            )
+        }
+    }
+
+    fun deleteAddress(id: String) {
+        _ui.update { s ->
+            if (s.addresses.size <= 1) {
+                return@update s.copy(toastMessage = "Keep at least one delivery address")
+            }
+            val next = s.addresses.filterNot { it.id == id }
+            val nextSel = if (s.selectedAddressId == id) next.first().id else s.selectedAddressId
+            s.copy(addresses = next, selectedAddressId = nextSel, toastMessage = "Address removed")
+        }
+    }
+
+    fun reorder(order: OrderRecord) {
+        order.items.forEach { addToCart(it.product, it.selectedColor, it.selectedSize, silent = true) }
+        _ui.update { it.copy(activeTab = MainTab.CART, overlayStack = emptyList(), toastMessage = "Added ${order.id} items to Bag") }
+    }
+
+    fun requestReturn(orderId: String, reason: String) {
+        _ui.update { s ->
+            val updated = s.orders.map { o ->
+                if (o.id == orderId) o.copy(status = OrderStatus.RETURN_REQUESTED, returnReason = reason)
+                else o
+            }
+            s.copy(orders = updated, toastMessage = "Return requested for $orderId")
+        }
     }
 
     // --- Settings mutations (persisted via DataStore) ---
