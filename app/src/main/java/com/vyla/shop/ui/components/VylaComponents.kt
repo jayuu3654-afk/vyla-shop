@@ -338,6 +338,30 @@ fun VylaProductCard(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
+        // Nike-style inline colorway swatch strip
+        if (product.colors.size > 1) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(bottom = 5.dp),
+            ) {
+                product.colors.take(4).forEach { variant ->
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(variant.color)
+                            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    )
+                }
+                Text(
+                    text = "${product.colors.size} colors",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 9.sp,
+                )
+            }
+        }
         Text(
             text = product.brand,
             style = MaterialTheme.typography.labelSmall,

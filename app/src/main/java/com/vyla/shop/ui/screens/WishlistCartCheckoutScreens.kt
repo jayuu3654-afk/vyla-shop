@@ -51,13 +51,21 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.vyla.shop.data.FulfillmentOption
+import com.vyla.shop.data.SavedPaymentMethod
+import kotlinx.coroutines.delay
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -166,11 +174,24 @@ fun CartScreen(
     onClearCart: () -> Unit,
     onApplyCoupon: (String) -> Unit,
     onRemoveCoupon: () -> Unit,
+    onToggleGiftWrap: (Boolean) -> Unit,
+    onGiftNoteChange: (String) -> Unit,
     onProceedToCheckout: () -> Unit,
     onExplore: () -> Unit,
 ) {
     var couponDraft by remember { mutableStateOf("") }
     var editingSizeItem by remember { mutableStateOf<CartItem?>(null) }
+    var cutoffSec by remember { mutableIntStateOf(3 * 3600 + 42 * 60 + 19) }
+    LaunchedEffect(Unit) {
+        while (cutoffSec > 0) {
+            delay(1000)
+            cutoffSec--
+        }
+    }
+    val cutoffText = "%02d:%02d:%02d".format(cutoffSec / 3600, (cutoffSec % 3600) / 60, cutoffSec % 60)
+    val arrivalDate = remember {
+        LocalDate.now().plusDays(1).format(DateTimeFormatter.ofPattern("EEE, d MMM"))
+    }
     val cartIds = remember(ui.cart) { ui.cart.map { it.product.id }.toSet() }
     val crossSell = remember(ui.products, cartIds) { ui.products.filter { it.id !in cartIds }.take(4) }
 
@@ -232,6 +253,11 @@ fun CartScreen(
                         progress = { progress },
                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
                         color = if (remaining == 0) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "Arrives $arrivalDate · Order within $cutoffText for same-day dispatch",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
@@ -366,6 +392,40 @@ fun CartScreen(
                 }
             }
 
+            // Gift Wrap & Note (Baymard: 68% of apps miss this!)
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Make it a Gift (+${formatPrice(99, currency)})", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                            Text("Matte gift box, ribbon & price hidden on receipt", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = ui.giftWrapEnabled, onCheckedChange = onToggleGiftWrap)
+                    }
+                    if (ui.giftWrapEnabled) {
+                        OutlinedTextField(
+                            value = ui.giftNote,
+                            onValueChange = onGiftNoteChange,
+                            placeholder = { Text("Optional gift message…") },
+                            maxLines = 2,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+
             // Summary card
             item {
                 Column(
@@ -380,6 +440,7 @@ fun CartScreen(
                     Text("Order Summary", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     SummaryRow("Subtotal", formatPrice(ui.subtotalInr, currency))
                     if (ui.discountInr > 0) SummaryRow("Coupon (${ui.appliedCoupon})", "-${formatPrice(ui.discountInr, currency)}", Color(0xFF10B981))
+                    if (ui.giftWrapFeeInr > 0) SummaryRow("Gift Wrap", formatPrice(ui.giftWrapFeeInr, currency))
                     SummaryRow("Delivery", if (ui.deliveryFeeInr == 0) "FREE" else formatPrice(ui.deliveryFeeInr, currency), if (ui.deliveryFeeInr == 0) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurface)
                     SummaryRow("Est. GST (included)", formatPrice(ui.taxInr, currency), MaterialTheme.colorScheme.onSurfaceVariant)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -532,11 +593,15 @@ fun CheckoutScreen(
     currency: String,
     onBack: () -> Unit,
     onSelectAddress: (String) -> Unit,
+    onSelectFulfillment: (FulfillmentOption) -> Unit,
+    onToggleGst: (Boolean) -> Unit,
+    onGstNumberChange: (String) -> Unit,
     onPlaceOrder: (paymentMethod: String) -> Unit,
     onContinueShopping: () -> Unit,
 ) {
-    var selectedPayment by remember { mutableStateOf("UPI · jay@okaxis") }
-    val paymentOptions = listOf("UPI · jay@okaxis", "Card •••• 4242", "Cash on Delivery")
+    var selectedPayment by remember { mutableStateOf(ui.savedPayments.firstOrNull()?.let { "${it.label} · ${it.detail}" } ?: "UPI · jay@okaxis") }
+    var activeStep by remember { mutableIntStateOf(0) } // 0 = Address, 1 = Fulfillment, 2 = Payment
+    val paymentOptions = ui.savedPayments.map { "${it.label} · ${it.detail}" } + "Cash on Delivery"
 
     val confirmed = ui.lastPlacedOrder
     if (confirmed != null) {
@@ -551,7 +616,7 @@ fun CheckoutScreen(
             Spacer(modifier = Modifier.height(6.dp))
             Text("Order ID: ${confirmed.id}", style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.primary)
             Spacer(modifier = Modifier.height(10.dp))
-            Text("Saved under Profile → Orders with live timeline tracking & self-serve return/reorder. Real Razorpay/Stripe gateway arrives in Week 3.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Guest-first flow complete. Saved under Profile → Orders with timeline tracking, Cancel, Return & 1-tap Reorder.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.height(24.dp))
             Button(onClick = onContinueShopping, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Continue Shopping", fontWeight = FontWeight.Bold) }
         }
@@ -567,26 +632,68 @@ fun CheckoutScreen(
             Text("Checkout", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
         }
 
-        LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // Step 1 — Collapsible Address Accordion (Baymard: 72% fail!)
             item {
-                EchoSettingsGroup("Delivery Address") {
-                    ui.addresses.forEachIndexed { i, addr ->
-                        if (i > 0) EchoSettingsDivider()
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable { onSelectAddress(addr.id) }.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = addr.id == ui.selectedAddressId, onClick = { onSelectAddress(addr.id) })
-                            Column {
-                                Text("${addr.label} · ${addr.name}", fontWeight = FontWeight.Bold)
-                                Text("${addr.line1}, ${addr.cityPincode}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                EchoSettingsGroup("1. Delivery Address (Required)") {
+                    if (activeStep != 0) {
+                        Row(modifier = Modifier.fillMaxWidth().clickable { activeStep = 0 }.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${ui.selectedAddress.label} · ${ui.selectedAddress.name}", fontWeight = FontWeight.Bold)
+                                Text("${ui.selectedAddress.line1}, ${ui.selectedAddress.cityPincode}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Phone: ${ui.selectedAddress.phone} (for delivery updates)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("Edit", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        ui.addresses.forEachIndexed { i, addr ->
+                            if (i > 0) EchoSettingsDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { onSelectAddress(addr.id); activeStep = 1 }.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = addr.id == ui.selectedAddressId, onClick = { onSelectAddress(addr.id); activeStep = 1 })
+                                Column {
+                                    Text("${addr.label} · ${addr.name}", fontWeight = FontWeight.Bold)
+                                    Text("${addr.line1}, ${addr.cityPincode}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Phone: ${addr.phone} · Used for delivery & OTP updates", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }
                 }
             }
+            // Step 2 — Unified Fulfillment Selector (Baymard: 53% fail!)
             item {
-                EchoSettingsGroup("Payment Method (Local Flow)") {
+                EchoSettingsGroup("2. Fulfillment (Required)") {
+                    if (activeStep != 1) {
+                        Row(modifier = Modifier.fillMaxWidth().clickable { activeStep = 1 }.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column {
+                                Text(ui.selectedFulfillment.label, fontWeight = FontWeight.Bold)
+                                Text(ui.selectedFulfillment.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("Edit", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        FulfillmentOption.entries.forEachIndexed { i, opt ->
+                            if (i > 0) EchoSettingsDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { onSelectFulfillment(opt); activeStep = 2 }.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = ui.selectedFulfillment == opt, onClick = { onSelectFulfillment(opt); activeStep = 2 })
+                                Column {
+                                    Text(opt.label, fontWeight = FontWeight.Bold)
+                                    Text(opt.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Step 3 — Payment + Optional GST Invoice
+            item {
+                EchoSettingsGroup("3. Payment Method (Required)") {
                     paymentOptions.forEachIndexed { i, opt ->
                         if (i > 0) EchoSettingsDivider()
                         Row(
@@ -600,10 +707,32 @@ fun CheckoutScreen(
                 }
             }
             item {
-                EchoSettingsGroup("Summary") {
+                EchoSettingsGroup("GST Invoice (Optional)") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Add business GSTIN", fontWeight = FontWeight.SemiBold)
+                        Switch(checked = ui.gstInvoiceEnabled, onCheckedChange = onToggleGst)
+                    }
+                    if (ui.gstInvoiceEnabled) {
+                        OutlinedTextField(
+                            value = ui.gstNumber,
+                            onValueChange = onGstNumberChange,
+                            placeholder = { Text("22AAAAA0000A1Z5") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                        )
+                    }
+                }
+            }
+            item {
+                EchoSettingsGroup("Final Summary") {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SummaryRow("Items (${ui.cartCount})", formatPrice(ui.subtotalInr, currency))
                         if (ui.discountInr > 0) SummaryRow("Discount", "-${formatPrice(ui.discountInr, currency)}", Color(0xFF10B981))
+                        if (ui.giftWrapFeeInr > 0) SummaryRow("Gift Wrap", formatPrice(ui.giftWrapFeeInr, currency))
                         SummaryRow("Delivery", if (ui.deliveryFeeInr == 0) "FREE" else formatPrice(ui.deliveryFeeInr, currency))
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                         SummaryRow("Payable", formatPrice(ui.totalInr, currency), MaterialTheme.colorScheme.primary)
@@ -630,11 +759,16 @@ fun ProfileScreen(
     onOpenAppearanceSettings: () -> Unit,
     onAddAddress: (label: String, name: String, line1: String, cityPincode: String, phone: String) -> Unit,
     onDeleteAddress: (String) -> Unit,
+    onEditPayment: (id: String, newLabel: String, newExpiry: String) -> Unit,
+    onDeletePayment: (String) -> Unit,
     onReorder: (OrderRecord) -> Unit,
+    onCancelOrder: (String) -> Unit,
     onRequestReturn: (orderId: String, reason: String) -> Unit,
 ) {
     var selectedOrder by remember { mutableStateOf<OrderRecord?>(null) }
     var showAddressBook by remember { mutableStateOf(false) }
+    var showPayments by remember { mutableStateOf(false) }
+    var showHelpFaq by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -712,11 +846,34 @@ fun ProfileScreen(
             EchoSettingsGroup("Account & Preferences") {
                 ProfileRow(Icons.Outlined.LocationOn, "Saved Addresses", "${ui.addresses.size} addresses (Add / Remove)", { showAddressBook = true })
                 EchoSettingsDivider()
+                ProfileRow(Icons.Outlined.CreditCard, "Saved Payment Methods", "${ui.savedPayments.size} saved (Inline edit)", { showPayments = true })
+                EchoSettingsDivider()
+                ProfileRow(Icons.Outlined.SupportAgent, "Help Center & FAQs", "Delivery, returns, warranty & support", { showHelpFaq = true })
+                EchoSettingsDivider()
                 ProfileRow(Icons.Outlined.Settings, "All Settings", "Theme, Liquid Glass, alerts & privacy", onOpenSettings)
                 EchoSettingsDivider()
                 ProfileRow(Icons.Outlined.CreditCard, "Liquid Glass Studio", "Live preview blur, lens & opacity", onOpenGlassSettings)
                 EchoSettingsDivider()
                 ProfileRow(Icons.Outlined.SupportAgent, "Appearance & Themes", "Dynamic, Nothing OS, Cyberpunk", onOpenAppearanceSettings)
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f), MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f))))
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column {
+                    Text("VYLA Black Rewards", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold)
+                    Text("${ui.loyaltyPoints} pts available · 260 pts to next voucher", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Box(modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Text("TIER II", color = MaterialTheme.colorScheme.onPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
@@ -763,8 +920,17 @@ fun ProfileScreen(
                         ) { Text(reason) }
                     }
                 } else {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (order.status != OrderStatus.RETURN_REQUESTED) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (order.status != OrderStatus.DELIVERED && order.status != OrderStatus.CANCELLED && order.status != OrderStatus.RETURN_REQUESTED) {
+                            OutlinedButton(
+                                onClick = {
+                                    onCancelOrder(order.id)
+                                    selectedOrder = null
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Cancel") }
+                        } else if (order.status == OrderStatus.DELIVERED) {
                             OutlinedButton(
                                 onClick = { showReturnReasons = true },
                                 shape = CircleShape,
@@ -783,6 +949,69 @@ fun ProfileScreen(
                             shape = CircleShape,
                             modifier = Modifier.weight(1f),
                         ) { Text("Reorder", fontWeight = FontWeight.Bold) }
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+            }
+        }
+    }
+
+    // Editable Saved Payment Methods Sheet (Baymard: 75% prevent editing!)
+    if (showPayments) {
+        ModalBottomSheet(onDismissRequest = { showPayments = false }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Saved Payment Methods", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                ui.savedPayments.forEach { pm ->
+                    var labelDraft by remember(pm.id) { mutableStateOf(pm.label) }
+                    var expiryDraft by remember(pm.id) { mutableStateOf(pm.expiry) }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${pm.detail} ${if (pm.isDefault) "· Default" else ""}", fontWeight = FontWeight.Bold)
+                            IconButton(onClick = { onDeletePayment(pm.id) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Outlined.DeleteOutline, "Delete", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(value = labelDraft, onValueChange = { labelDraft = it }, label = { Text("Label") }, singleLine = true, modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = expiryDraft, onValueChange = { expiryDraft = it }, label = { Text("Expiry") }, singleLine = true, modifier = Modifier.width(96.dp))
+                        }
+                        TextButton(onClick = { onEditPayment(pm.id, labelDraft, expiryDraft) }) { Text("Save Changes", fontWeight = FontWeight.Bold) }
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+            }
+        }
+    }
+
+    // Help Center & FAQ Sheet
+    if (showHelpFaq) {
+        ModalBottomSheet(onDismissRequest = { showHelpFaq = false }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Help Center & FAQs", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                CatalogData.helpFaqs.forEach { (q, a) ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(q, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                        Text(a, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 Spacer(modifier = Modifier.height(20.dp))

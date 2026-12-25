@@ -229,6 +229,33 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
+        // Apple-style Global Trust & Promo Strip
+        item {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(bottom = 14.dp),
+            ) {
+                val badges = listOf(
+                    "0% EMI available",
+                    "Free Express Dispatch",
+                    "7-Day Easy Returns",
+                    "100% Authentic SKU",
+                )
+                items(badges) { label ->
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+                            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+
         // Editorial Hero Carousel
         item {
             HorizontalPager(

@@ -150,6 +150,7 @@ private fun VylaRootApp(vm: ShopViewModel, appBackdrop: LayerBackdrop) {
                         onCommitSearch = vm::commitSearch,
                         onRemoveRecentSearch = vm::removeRecentSearch,
                         onClearRecentSearches = vm::clearRecentSearches,
+                        onTogglePickupOnly = vm::togglePickupOnly,
                         onSelectCategory = vm::setExploreCategory,
                         onSelectSort = vm::setSortOption,
                         onApplyFilters = vm::applyFilters,
@@ -180,6 +181,8 @@ private fun VylaRootApp(vm: ShopViewModel, appBackdrop: LayerBackdrop) {
                         onClearCart = vm::clearCart,
                         onApplyCoupon = vm::applyCoupon,
                         onRemoveCoupon = vm::removeCoupon,
+                        onToggleGiftWrap = vm::setGiftWrap,
+                        onGiftNoteChange = vm::setGiftNote,
                         onProceedToCheckout = { vm.openOverlay(OverlayRoute.Checkout) },
                         onExplore = { vm.selectTab(MainTab.EXPLORE) },
                     )
@@ -191,7 +194,10 @@ private fun VylaRootApp(vm: ShopViewModel, appBackdrop: LayerBackdrop) {
                         onOpenAppearanceSettings = { vm.openOverlay(OverlayRoute.AppearanceSettings) },
                         onAddAddress = vm::addAddress,
                         onDeleteAddress = vm::deleteAddress,
+                        onEditPayment = vm::editSavedPayment,
+                        onDeletePayment = vm::deleteSavedPayment,
                         onReorder = vm::reorder,
+                        onCancelOrder = vm::cancelOrder,
                         onRequestReturn = vm::requestReturn,
                     )
                 }
@@ -259,6 +265,9 @@ private fun VylaRootApp(vm: ShopViewModel, appBackdrop: LayerBackdrop) {
                     currency = settings.currency,
                     onBack = vm::popOverlay,
                     onSelectAddress = vm::selectAddress,
+                    onSelectFulfillment = vm::setFulfillment,
+                    onToggleGst = vm::setGstInvoice,
+                    onGstNumberChange = vm::setGstNumber,
                     onPlaceOrder = vm::placeOrder,
                     onContinueShopping = vm::dismissOrderConfirmation,
                 )

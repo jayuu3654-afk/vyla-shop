@@ -1,8 +1,15 @@
 package com.vyla.shop.ui.screens
 
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import com.vyla.shop.data.CatalogData
+import com.vyla.shop.data.ProtectionPlan
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -105,6 +112,11 @@ fun ProductDetailScreen(
     var pinDraft by remember(checkedPincode) { mutableStateOf(checkedPincode) }
     var showSizeGuide by remember { mutableStateOf(false) }
     var showWriteReview by remember { mutableStateOf(false) }
+    var heroZoom by remember(product.id) { mutableStateOf(1f) }
+    var engravingEnabled by remember(product.id) { mutableStateOf(false) }
+    var engravingText by remember(product.id) { mutableStateOf("") }
+    var selectedPlan by remember(product.id) { mutableStateOf(ProtectionPlan.NONE) }
+    val clipboard = LocalClipboardManager.current
     val glassConfig = LocalGlassEffectConfig.current
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -112,7 +124,7 @@ fun ProductDetailScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 128.dp),
         ) {
-            // Hero Art Area
+            // Hero Art Area with Pinch-to-Zoom (Baymard: 80% of apps fail this!)
             item {
                 Box(
                     modifier = Modifier
@@ -120,12 +132,19 @@ fun ProductDetailScreen(
                         .height(340.dp)
                         .background(
                             Brush.linearGradient(listOf(selectedColor.color.copy(alpha = 0.85f), product.gradientEnd)),
-                        ),
+                        )
+                        .pointerInput(product.id) {
+                            detectTransformGestures { _, _, zoom, _ ->
+                                heroZoom = (heroZoom * zoom).coerceIn(1f, 2.8f)
+                            }
+                        }
+                        .clickable { if (heroZoom > 1.05f) heroZoom = 1f },
                 ) {
                     Box(
                         modifier = Modifier
                             .size(170.dp)
                             .align(Alignment.Center)
+                            .graphicsLayer { scaleX = heroZoom; scaleY = heroZoom }
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.14f)),
                     )
@@ -133,7 +152,10 @@ fun ProductDetailScreen(
                         product.icon,
                         contentDescription = product.name,
                         tint = Color.White,
-                        modifier = Modifier.size(96.dp).align(Alignment.Center),
+                        modifier = Modifier
+                            .size(96.dp)
+                            .align(Alignment.Center)
+                            .graphicsLayer { scaleX = heroZoom; scaleY = heroZoom },
                     )
                     if (product.badge != null) {
                         Box(
@@ -146,6 +168,21 @@ fun ProductDetailScreen(
                         ) {
                             Text(product.badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(20.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            if (heroZoom > 1.05f) "%.1f× · Tap to reset".format(heroZoom) else "Pinch to zoom",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
             }
@@ -233,7 +270,26 @@ fun ProductDetailScreen(
                         )
                     }
 
-                    Text("SKU: ${product.sku} · Inclusive of all taxes", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // Apple-style EMI & Cashback line
+                    Text(
+                        text = "or ${formatPrice((product.priceInr / 6).coerceAtLeast(1), currency)}/mo. for 6 mo. (0% EMI) · 5% cashback",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("SKU: ${product.sku} · Inclusive of all taxes", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                .clickable { clipboard.setText(AnnotatedString(product.sku)) }
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text("Copy SKU", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
 
                     // Color Picker
                     Spacer(modifier = Modifier.height(2.dp))
@@ -402,6 +458,147 @@ fun ProductDetailScreen(
                             }
                             Text(rev.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                             Text(rev.body, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    // Personalize / Free Engraving (Apple pattern)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text("Personalize for Free", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text("Add custom monogram / note · Ships just as fast", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            FilterChip(
+                                selected = engravingEnabled,
+                                onClick = { engravingEnabled = !engravingEnabled },
+                                label = { Text(if (engravingEnabled) "Added" else "Add") },
+                                shape = CircleShape,
+                            )
+                        }
+                        if (engravingEnabled) {
+                            OutlinedTextField(
+                                value = engravingText,
+                                onValueChange = { engravingText = it.take(16) },
+                                placeholder = { Text("e.g., JAYU · 2026") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+
+                    // Protection / Warranty Plan Selector (AppleCare+ pattern)
+                    Text("Protection Plan", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProtectionPlan.entries.forEach { plan ->
+                            val selected = selectedPlan == plan
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .border(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                        shape = RoundedCornerShape(16.dp),
+                                    )
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (selected) 0.35f else 0.18f))
+                                    .clickable { selectedPlan = plan }
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(plan.label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                    Text(plan.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(
+                                    if (plan.priceInr == 0) "Free" else "+${formatPrice(plan.priceInr, currency)}",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+
+                    // What's in the Box (Apple transparency pattern)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text("What's in the Box", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("• ${product.name} (${selectedColor.name})", style = MaterialTheme.typography.bodySmall)
+                        Text("• Authenticity seal & serialized warranty card", style = MaterialTheme.typography.bodySmall)
+                        Text("• Care & quick-start guide", style = MaterialTheme.typography.bodySmall)
+                    }
+
+                    // Inline Comparison Table (Apple pattern)
+                    if (similarProducts.size >= 2) {
+                        Text("Compare Similar", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        val compItems = listOf(product) + similarProducts.take(2)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            compItems.forEachIndexed { idx, cp ->
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { if (idx != 0) onOpenSimilar(cp.id) },
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        if (idx == 0) "VIEWING" else cp.brand,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (idx == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(cp.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                    Text(formatPrice(cp.priceInr, currency), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.SemiBold)
+                                    Text("★ ${cp.rating}", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+
+                    // Inline FAQ Accordion
+                    Text("FAQs", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    CatalogData.helpFaqs.take(3).forEach { (q, a) ->
+                        var expanded by remember(q) { mutableStateOf(false) }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
+                                .clickable { expanded = !expanded }
+                                .padding(12.dp),
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(q, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                Text(if (expanded) "−" else "+", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            }
+                            if (expanded) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(a, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
 

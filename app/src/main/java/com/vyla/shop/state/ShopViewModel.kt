@@ -7,12 +7,14 @@ import androidx.lifecycle.viewModelScope
 import com.vyla.shop.data.Address
 import com.vyla.shop.data.CartItem
 import com.vyla.shop.data.CatalogData
+import com.vyla.shop.data.FulfillmentOption
 import com.vyla.shop.data.OrderRecord
 import com.vyla.shop.data.OrderStatus
 import com.vyla.shop.data.PreferencesRepository
 import com.vyla.shop.data.Product
 import com.vyla.shop.data.ProductCategory
 import com.vyla.shop.data.ProductReview
+import com.vyla.shop.data.SavedPaymentMethod
 import com.vyla.shop.data.SortOption
 import com.vyla.shop.data.VylaSettingsState
 import com.vyla.shop.ui.theme.ThemeMode
@@ -82,6 +84,15 @@ data class ShopUiState(
     val notifyMeKeys: Set<String> = emptySet(),
     val checkedPincode: String = "400050",
     val pincodeEta: String? = "Express delivery by Tomorrow · COD available",
+    // Phase 3: Baymard / Apple / Nike UX upgrades
+    val giftWrapEnabled: Boolean = false,
+    val giftNote: String = "",
+    val selectedFulfillment: FulfillmentOption = FulfillmentOption.EXPRESS,
+    val gstInvoiceEnabled: Boolean = false,
+    val gstNumber: String = "",
+    val loyaltyPoints: Int = 1240,
+    val savedPayments: List<SavedPaymentMethod> = CatalogData.savedPayments,
+    val pickupOnlyFilter: Boolean = false,
 ) {
     val freeShippingThresholdInr: Int get() = 4999
     val cartCount: Int get() = cart.sumOf { it.quantity }
@@ -94,8 +105,9 @@ data class ShopUiState(
         }
     val deliveryFeeInr: Int
         get() = if (cart.isEmpty() || subtotalInr >= freeShippingThresholdInr || appliedCoupon == "FREESHIP") 0 else 199
+    val giftWrapFeeInr: Int get() = if (giftWrapEnabled && cart.isNotEmpty()) 99 else 0
     val taxInr: Int get() = ((subtotalInr - discountInr).coerceAtLeast(0) * 0.05f).toInt()
-    val totalInr: Int get() = (subtotalInr - discountInr).coerceAtLeast(0) + deliveryFeeInr
+    val totalInr: Int get() = (subtotalInr - discountInr).coerceAtLeast(0) + deliveryFeeInr + giftWrapFeeInr
 
     val selectedAddress: Address
         get() = addresses.firstOrNull { it.id == selectedAddressId } ?: addresses.first()
@@ -113,6 +125,7 @@ data class ShopUiState(
                 (exploreCategory == ProductCategory.ALL || p.category == exploreCategory) &&
                     p.rating >= minRating &&
                     p.priceInr <= maxPriceInr &&
+                    (!pickupOnlyFilter || p.isFlashDrop || p.rating >= 4.7f) &&
                     (q.isEmpty() ||
                         p.name.lowercase().contains(q) ||
                         p.brand.lowercase().contains(q) ||
@@ -516,6 +529,42 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
                 else o
             }
             s.copy(orders = updated, toastMessage = "Return requested for $orderId")
+        }
+    }
+
+    // --- Phase 3 mutations ---
+    fun togglePickupOnly() = _ui.update { it.copy(pickupOnlyFilter = !it.pickupOnlyFilter) }
+    fun setGiftWrap(enabled: Boolean) = _ui.update { it.copy(giftWrapEnabled = enabled) }
+    fun setGiftNote(note: String) = _ui.update { it.copy(giftNote = note.take(120)) }
+    fun setFulfillment(option: FulfillmentOption) = _ui.update { it.copy(selectedFulfillment = option) }
+    fun setGstInvoice(enabled: Boolean) = _ui.update { it.copy(gstInvoiceEnabled = enabled) }
+    fun setGstNumber(num: String) = _ui.update { it.copy(gstNumber = num.uppercase().take(15)) }
+
+    fun cancelOrder(orderId: String) {
+        _ui.update { s ->
+            val updated = s.orders.map { o ->
+                if (o.id == orderId && o.status != OrderStatus.DELIVERED && o.status != OrderStatus.CANCELLED) {
+                    o.copy(status = OrderStatus.CANCELLED)
+                } else o
+            }
+            s.copy(orders = updated, toastMessage = "Order $orderId cancelled")
+        }
+    }
+
+    fun editSavedPayment(id: String, newLabel: String, newExpiry: String) {
+        _ui.update { s ->
+            val next = s.savedPayments.map { pm ->
+                if (pm.id == id) pm.copy(label = newLabel.ifBlank { pm.label }, expiry = newExpiry.ifBlank { pm.expiry })
+                else pm
+            }
+            s.copy(savedPayments = next, toastMessage = "Payment method updated")
+        }
+    }
+
+    fun deleteSavedPayment(id: String) {
+        _ui.update { s ->
+            if (s.savedPayments.size <= 1) return@update s.copy(toastMessage = "Keep at least one payment method")
+            s.copy(savedPayments = s.savedPayments.filterNot { it.id == id }, toastMessage = "Payment method removed")
         }
     }
 

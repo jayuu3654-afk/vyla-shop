@@ -68,6 +68,7 @@ fun ExploreScreen(
     onCommitSearch: (String) -> Unit,
     onRemoveRecentSearch: (String) -> Unit,
     onClearRecentSearches: () -> Unit,
+    onTogglePickupOnly: () -> Unit,
     onSelectCategory: (ProductCategory) -> Unit,
     onSelectSort: (SortOption) -> Unit,
     onApplyFilters: (minRating: Float, maxPrice: Int, category: ProductCategory) -> Unit,
@@ -129,6 +130,16 @@ fun ExploreScreen(
                         if (ui.searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(28.dp)) {
                                 Icon(Icons.Outlined.Close, "Clear", modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                                    .clickable { onCommitSearch(ui.searchQuery) }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                            ) {
+                                Text("Go", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -192,12 +203,20 @@ fun ExploreScreen(
             }
         }
 
-        // Category pills
+        // Category pills + Nike "Pick Up Today" quick fulfillment toggle
         item {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                item {
+                    FilterChip(
+                        selected = ui.pickupOnlyFilter,
+                        onClick = onTogglePickupOnly,
+                        label = { Text("Pick Up Today") },
+                        shape = CircleShape,
+                    )
+                }
                 items(ProductCategory.entries) { cat ->
                     FilterChip(
                         selected = ui.exploreCategory == cat,

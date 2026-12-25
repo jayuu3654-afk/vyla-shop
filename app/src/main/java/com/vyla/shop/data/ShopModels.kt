@@ -91,8 +91,29 @@ enum class OrderStatus(val label: String) {
     SHIPPED("Shipped"),
     OUT_FOR_DELIVERY("Out for Delivery"),
     DELIVERED("Delivered"),
+    CANCELLED("Cancelled"),
     RETURN_REQUESTED("Return Requested"),
 }
+
+enum class FulfillmentOption(val label: String, val subtitle: String, val extraFeeInr: Int) {
+    EXPRESS("Express Delivery", "Arrives tomorrow · Priority dispatch", 0),
+    STANDARD("Standard Delivery", "Arrives in 3–4 days · Eco-packed", 0),
+    PICKUP("Store Pickup Today", "Ready in 2 hours at nearest hub", 0),
+}
+
+enum class ProtectionPlan(val label: String, val subtitle: String, val priceInr: Int) {
+    NONE("No extra protection", "Standard 1-year brand warranty included", 0),
+    CARE_1Y("VYLA Care · 1 Year", "Accidental damage + express swap", 399),
+    CARE_PLUS_2Y("VYLA Care+ · 2 Years", "Unlimited claims + 24/7 specialist", 699),
+}
+
+data class SavedPaymentMethod(
+    val id: String,
+    val label: String,
+    val detail: String,
+    val expiry: String,
+    val isDefault: Boolean = false,
+)
 
 data class OrderRecord(
     val id: String,
@@ -355,6 +376,18 @@ object CatalogData {
         "VYLA10" to "10% off your order",
         "FIRST200" to "₹200 flat discount",
         "FREESHIP" to "Free express shipping",
+    )
+
+    val savedPayments = listOf(
+        SavedPaymentMethod("pm_1", "UPI Primary", "jay@okaxis", "Instant", isDefault = true),
+        SavedPaymentMethod("pm_2", "HDFC Visa", "•••• 4242", "09/29"),
+    )
+
+    val helpFaqs = listOf(
+        "How fast is Express Delivery?" to "Orders placed before 8:00 PM dispatch the same day and arrive tomorrow in metro pincodes (400xxx, 560xxx, 110xxx).",
+        "How do returns & exchanges work?" to "Open Profile → Orders, tap your order, and pick Return. Free doorstep pickup within 7 days of delivery.",
+        "Are all items 100% authentic?" to "Yes. Every product ships brand-sealed with verified SKU serial tracking and official warranty.",
+        "What does VYLA Care+ cover?" to "Accidental damage, liquid spills, express replacement unit, and priority 24/7 specialist support for up to 2 years.",
     )
 }
 

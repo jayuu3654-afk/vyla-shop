@@ -13,7 +13,15 @@ Modern industrial-level Android shopping app built with **Kotlin**, **Jetpack Co
   - **Wishlist & Cart:** Move all to Bag, quantity steppers, free-shipping progress bar, coupon validation (`VYLA10`, `FIRST200`, `FREESHIP`), live totals.
   - **Checkout & Orders:** Local Phase 1 order confirmation flow saved under Profile → Recent Orders.
 
-## Phase 2 (Current — `v0.2.0-alpha`)
+## Phase 3 (Current — `v0.3.0-alpha`)
+Deep-browsed **Baymard Institute (2026)**, **Apple Store (AirPods Pro 3 PDP)**, and **Nike** and closed high-impact mobile e-commerce UX gaps:
+- **Home & Discovery:** Global trust strip (`0% EMI`, `Free Express Dispatch`, `7-Day Easy Returns`, `100% Authentic SKU`) + Nike-style inline colorway swatch dots on product cards.
+- **Explore:** Explicit `Go` submit button next to search (Baymard: 90% fail) + `Pick Up Today` quick fulfillment toggle.
+- **PDP:** **Pinch-to-Zoom hero** (Baymard: 80% fail), EMI + cashback line, **Copy SKU** pill, **Personalize for Free** engraving toggle, **Protection Plan selector** (`VYLA Care` / `Care+`), **What's in the Box**, **Inline Comparison Table**, and **Expandable FAQ Accordion**.
+- **Cart & Checkout:** **Live Order Cutoff Countdown** (Baymard: 83% fail), **Exact Estimated Arrival Date** (48% fail), **Gift Wrap & Note** (68% fail), **Collapsible Accordion Checkout** (72% fail), **Unified Fulfillment Selector** (53% fail), phone-number rationale (47% fail), and optional **GSTIN Invoice** toggle.
+- **Account & Orders:** **Cancel Order**, **VYLA Black Rewards** card, **Inline-Editable Saved Payment Methods** (Baymard: 75% prevent editing), and **Help Center & FAQs** sheet.
+
+## Phase 2 (`v0.2.0-alpha`)
 Added real-world industrial shopping app UX patterns inspired by Amazon, Myntra, Flipkart & Nike:
 - **PDP Depth:** 6-digit Pincode Delivery & COD checker, interactive Size Guide sheet (CM/IN + fit advice), Out-of-Stock **Notify Me** restock alert, **Price-Drop Alert** toggle, 5★→1★ **Rating Breakdown Histogram**, **Write a Review** modal sheet, and **You Might Also Like** rail.
 - **Bag / Cart:** **Save for Later** bucket (move back or remove), inline **Size Quick-Change** sheet without leaving the bag, and **Frequently Bought Together** cross-sell rail.
